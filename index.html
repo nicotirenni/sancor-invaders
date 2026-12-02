@@ -206,6 +206,9 @@
   .gBtn{min-height:44px;color-scheme:light;background:transparent;display:flex;justify-content:center;width:100%} .gBtn:empty{display:none} .gBtn iframe{color-scheme:light;background:transparent!important}
   .orLine[hidden]{display:none!important} .orLine{display:flex;align-items:center;gap:10px;width:100%;color:var(--muted);font-size:13px} .orLine::before,.orLine::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.12)}
   .aFoot{color:var(--muted);font-size:13px;text-underline-offset:3px;margin-top:4px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);width:100%;text-align:center} .aFoot:hover{color:#fff}
+  .mOpt{display:flex;gap:10px;align-items:flex-start;width:100%;margin:0;padding:10px 12px;box-sizing:border-box;text-align:left;cursor:pointer;color:#c9d2f0;font-size:13px;line-height:1.4;border-radius:10px;background:rgba(255,255,255,.03);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+  .mOpt input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--pink)}
+  .mOpt small{display:block;margin-top:2px;color:var(--muted);font-size:12px;line-height:1.35;font-weight:400}
   .passWrap{position:relative;width:100%} .passWrap .field{padding-right:3.2em;padding-left:3.2em}
   .eye{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center}
   .eye:hover,.eye:focus-visible{color:#fff;background:rgba(255,255,255,.06);outline:none} .eye[aria-pressed=true] .slash{display:none}
@@ -703,6 +706,7 @@ if (!window.AUTOMATED) { const s = document.createElement('script'); s.defer = t
           <button class="aLink" id="aResend2" type="button">Reenviar código</button>
         </div>
         <div class="aStep" data-s="1">
+          <label class="mOpt"><input id="mOptSignup" type="checkbox"><span>Quiero recibir novedades sobre otros productos del mismo creador.<small>Opcional. No hace falta para crear la cuenta ni para jugar, y lo podés sacar cuando quieras.</small></span></label>
           <div class="gBtn" id="gBtn"></div>
           <div class="orLine" id="orLine"><span>o</span></div>
           <input id="acctEmail" class="field" type="email" maxlength="254" placeholder="tu@mail.com" autocomplete="email" inputmode="email" autocapitalize="off">
@@ -726,11 +730,13 @@ if (!window.AUTOMATED) { const s = document.createElement('script'); s.defer = t
           <p class="aHint">Elegí tu apodo: es como te van a ver en el ranking y nadie más puede usarlo. Tu mail nunca se muestra.</p>
           <input id="acctNick" class="field" type="text" maxlength="16" placeholder="Tu apodo" autocomplete="nickname" autocapitalize="words">
           <p class="nickSt" id="nickSt" aria-live="polite"></p>
+          <label class="mOpt" id="mOptNickWrap" hidden><input id="mOptNick" type="checkbox"><span>Quiero recibir novedades sobre otros productos del mismo creador.<small>Opcional. No hace falta para crear la cuenta ni para jugar, y lo podés sacar cuando quieras.</small></span></label>
           <div class="row"><button class="sb" id="aNickSave" type="button">Guardar apodo</button><button class="gh" id="aNickBack" type="button">Volver</button></div>
         </div>
         <div class="aStep" data-s="6">
           <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3.5 21v-1.5A5.5 5.5 0 0 1 9 14h6a5.5 5.5 0 0 1 5.5 5.5V21z"/></svg></span>
           <p class="aHint" id="acctIn"></p>
+          <label class="mOpt"><input id="mOptAcct" type="checkbox"><span>Quiero recibir novedades sobre otros productos del mismo creador.<small>Opcional. Lo podés sacar cuando quieras. No cambia el juego.</small></span></label>
           <div class="hist" id="acctHist" aria-live="polite"></div>
           <div class="row"><button class="gh" id="aEditNick" type="button">Cambiar apodo</button><button class="gh" id="acctOut" type="button">Cerrar sesión</button></div>
         </div>
@@ -2187,7 +2193,7 @@ let syncT = 0;
 function dropAcct() { acct = null; LS.set('sancor_acct', 'null'); album = ALB0(); LS.set('sancor_album', JSON.stringify(album)); $('albCount').textContent = '0/9'; renderAccBox(); }   // al salir, las figuritas quedan solo en la cuenta
 function acctSync() { if (!acct) return; clearTimeout(syncT); syncT = setTimeout(async () => { const r = await accApi({ action: 'sync', token: acct.token, progress: album }); if (r.progress) mergeAlbum(r.progress); else if (r.status === 401) dropAcct(); }, 1200); }
 function setAcct(r) {
-  acct = { token: r.token || (acct && acct.token), nick: r.nick, email: r.email, pass: r.pass ?? (acct && acct.pass), ships: Array.isArray(r.ships) ? r.ships : (acct && acct.ships) || [] }; LS.set('sancor_acct', JSON.stringify(acct));
+  acct = { token: r.token || (acct && acct.token), nick: r.nick, email: r.email, pass: r.pass ?? (acct && acct.pass), ships: Array.isArray(r.ships) ? r.ships : (acct && acct.ships) || [], marketingOptIn: r.marketingOptIn === true }; LS.set('sancor_acct', JSON.stringify(acct));
   if (r.nick) { playerName = r.nick; LS.set('sancor_name', r.nick); } mergeAlbum(r.progress);
 }
 const escH = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -2251,7 +2257,7 @@ function CodeSlots(container, o = {}) {
     setDisabled(v) { o.disabled = v; input.disabled = v; row.toggleAttribute('data-disabled', v); paint(); } };
 }
 // --- cuenta: pestañas "Iniciar sesión" (paso 0: mail + contraseña) y "Crear cuenta" (stepper estilo React Bits: 1 mail o Google · 2 contraseña · 3 apodo) · 4 listo ---
-let acctBack = 'menu', aStep = 1, aMode = '', pending = null, aTab = LS.get('sancor_lastEmail', '') ? 'login' : 'register';   // quien ya entró alguna vez en este equipo arranca en "Iniciar sesión"
+let acctBack = 'menu', aStep = 1, aMode = '', pending = null, showNickOpt = false, mOptRev = 0, aTab = LS.get('sancor_lastEmail', '') ? 'login' : 'register';   // quien ya entró alguna vez en este equipo arranca en "Iniciar sesión"
 function goStep(n) {
   const back = n < aStep; aStep = n;
   document.querySelectorAll('#acct .aStep').forEach(el => { const on = +el.dataset.s === n; el.classList.toggle('on', on); el.classList.toggle('back', on && back); });
@@ -2261,6 +2267,7 @@ function goStep(n) {
   aValidate(); setTimeout(aValidate, 0);
   const f = { 0: $('loginEmail').value ? 'loginPass' : 'loginEmail', 1: 'acctEmail', 3: 'acctPass', 4: 'acctNick' }[n]; if (f && matchMedia('(pointer:fine)').matches) setTimeout(() => $(f).focus(), 60);
   if (n === 2 || n === 5) setTimeout(() => (n === 2 ? regSlots : resetSlots).focus(), 80);   // los casilleros del código toman el foco también en el celu, así aparece el teclado numérico
+  const nickOpt = $('mOptNickWrap'); if (nickOpt) nickOpt.hidden = !(n === 4 && showNickOpt);
 }
 function openAcct(back) { acctBack = back || $('card').dataset.mode; setMode('account'); SFX.ui('card'); renderAcct(); }
 function afterAcct() { // si vino del Torneo: con la sesión iniciada sigue solo a elegir la nave
@@ -2279,13 +2286,15 @@ async function loadHist() { // historial del Torneo: resumen y últimas partidas
   const list = r.games.length ? `<div class="hHead">Últimas partidas del Torneo</div><ul class="hList">${r.games.map(g => { const d = new Date(g.t); return `<li class="${g.won ? 'won' : ''}"><span class="d">${d.getDate()}/${d.getMonth() + 1}</span><span>${g.won ? '🏆 ¡Ganaste!' : 'Ronda ' + g.w}</span><b>${f(g.s)}</b></li>`; }).join('')}</ul>` : '<p class="hEmpty">Todavía no jugaste el Torneo.</p>';
   box.innerHTML = tiles + list;
 }
+function paintMOpt() { const box = $('mOptAcct'); if (box) box.checked = !!(acct && acct.marketingOptIn === true); }
 function renderAcct() {
-  if (acct) { loadHist(); $('acctIn').innerHTML = `Conectado como <b>${escH(acct.nick || 'sin apodo')}</b>${acct.email ? `<br><span style="color:var(--muted)">${escH(acct.email)}</span>` : ''}<br>Tu álbum se guarda solo.`; goStep(6); return; }
+  if (acct) { showNickOpt = false; loadHist(); paintMOpt(); $('acctIn').innerHTML = `Conectado como <b>${escH(acct.nick || 'sin apodo')}</b>${acct.email ? `<br><span style="color:var(--muted)">${escH(acct.email)}</span>` : ''}<br>Tu álbum se guarda solo.`; goStep(6); return; }
+  if ($('mOptSignup')) $('mOptSignup').checked = false;
   if (aTab === 'login' && !$('loginEmail').value) $('loginEmail').value = LS.get('sancor_lastEmail', '');
   goStep(aTab === 'login' ? 0 : 1); loadGoogle();
 }
 function setTab(t, email) { // cambia de pestaña y lleva el mail que ya escribió
-  aTab = t; const e = email ?? (t === 'login' ? $('acctEmail') : $('loginEmail')).value.trim();
+  aTab = t; showNickOpt = false; const e = email ?? (t === 'login' ? $('acctEmail') : $('loginEmail')).value.trim();
   if (e) $(t === 'login' ? 'loginEmail' : 'acctEmail').value = e;
   aMode = ''; pending = null; goStep(t === 'login' ? 0 : 1); SFX.ui('hover');
 }
@@ -2302,10 +2311,11 @@ function loadGoogle() { // botón oficial de Google (Google Identity Services)
 }
 async function onGoogle(resp) {
   aErr('Entrando con Google…');
-  const r = await accApi({ action: 'google', credential: resp && resp.credential, progress: album });
+  const marketingOptIn = aTab === 'register' && $('mOptSignup').checked === true;
+  const r = await accApi({ action: 'google', credential: resp && resp.credential, progress: album, ...(marketingOptIn ? { marketingOptIn: true } : {}) });
   if (r.error) { aErr(r.error); return; }
   setAcct(r); rememberEmail(r.email); SFX.ui('save'); renderAccBox();
-  if (r.isNew) { aMode = 'nick'; $('acctNick').value = r.nick || ''; goStep(4); } else { renderAcct(); afterAcct(); aOk('¡Hola de nuevo!'); }
+  if (r.isNew) { aMode = 'google-new'; showNickOpt = aTab !== 'register'; $('mOptNick').checked = false; $('acctNick').value = r.nick || ''; goStep(4); } else { renderAcct(); afterAcct(); aOk('¡Hola de nuevo!'); }
 }
 const aErr = t => { const e = $('acctErr'); e.textContent = t; e.classList.remove('ok'); };
 const aOk = t => { const e = $('acctErr'); e.textContent = t; e.classList.add('ok'); };
@@ -2408,7 +2418,7 @@ async function finishNick(nick) {
   const err = $('acctErr');
   if (aMode === 'register') {
     aErr('Creando tu cuenta…');
-    const r = await accApi({ action: 'register', email: pending.email, pass: pending.pass, code: pending.code, nick, progress: album });
+    const r = await accApi({ action: 'register', email: pending.email, pass: pending.pass, code: pending.code, nick, progress: album, marketingOptIn: $('mOptSignup').checked === true });
     if (r.status === 400 && /código/.test(r.error || '')) { regSlots.clear(); goStep(2); aErr(r.error + ' Tocá "Reenviar código".'); return; }   // el código venció mientras elegía el apodo
     if (r.status === 409 && !r.nickTaken) { const e = pending.email; setTab('login', e); aErr('Ese mail ya tiene cuenta: iniciá sesión con tu contraseña.'); return; }   // el mail ya existe: lo pasa a "Iniciar sesión"
     if (r.error) { aErr(r.error); return; }   // apodo tomado: se queda acá para elegir otro
@@ -2417,6 +2427,12 @@ async function finishNick(nick) {
     return;
   }
   if (nick) { aErr('Guardando…'); const r = await accApi({ action: 'nick', token: acct.token, nick }); if (r.error) { aErr(r.error); return; } setAcct(r); }
+  if (showNickOpt && acct && $('mOptNick').checked === true) {
+    const r2 = await accApi({ action: 'marketing', token: acct.token, marketingOptIn: true });
+    if (r2.error) { aErr(r2.error); return; }
+    setAcct(r2);
+  }
+  showNickOpt = false;
   SFX.ui('save'); renderAcct(); renderAccBox(); aOk('¡Listo!'); afterAcct();
 }
 $('aNickSave').addEventListener('click', () => { const n = cleanName($('acctNick').value); if (n.length < 2) { aErr('El apodo tiene que tener al menos 2 letras.'); return; } if (nickFree === false) { aErr('Ese apodo ya lo usa otra persona. Probá con otro.'); return; } finishNick(n); });
@@ -2431,7 +2447,17 @@ $('acctNick').addEventListener('input', () => {
     st.className = 'nickSt ' + (r.free ? 'ok' : 'bad'); st.textContent = r.free ? '✓ Disponible' : '✗ Ya lo usa otra persona'; }, 350);
 });
 $('acctNick').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('aNickSave').click(); } });
-$('aEditNick').addEventListener('click', () => { aMode = 'nick'; $('acctNick').value = acct.nick || ''; goStep(4); });
+$('aEditNick').addEventListener('click', () => { aMode = 'nick'; showNickOpt = false; $('acctNick').value = acct.nick || ''; goStep(4); });
+$('mOptAcct').addEventListener('change', async () => {
+  if (!acct) { $('mOptAcct').checked = false; return; }
+  const on = $('mOptAcct').checked === true, rev = ++mOptRev;
+  $('mOptAcct').disabled = true;
+  const r = await accApi({ action: 'marketing', token: acct.token, marketingOptIn: on });
+  $('mOptAcct').disabled = false;
+  if (rev !== mOptRev) return;
+  if (r.error || r.marketingOptIn !== on) { $('mOptAcct').checked = !!(acct && acct.marketingOptIn); if (r.error) aErr(r.error); return; }
+  setAcct(r); aOk(on ? 'Listo. Te podemos escribir sobre otros productos del mismo creador.' : 'Listo. No te vamos a escribir sobre otros productos.');
+});
 $('acctOut').addEventListener('click', () => { const t = acct && acct.token; if (acct && acct.email) { rememberEmail(acct.email); $('loginEmail').value = acct.email; } aTab = 'login'; dropAcct(); if (t) accApi({ action: 'logout', token: t }); try { google.accounts.id.disableAutoSelect(); } catch (e) {} renderAcct(); });
 $('profBtn').addEventListener('click', () => openAcct());   // ícono de perfil: entra a la cuenta (o a iniciar sesión / crear cuenta)
 const delMsg = t => { $('delErr').textContent = t; };
@@ -2472,7 +2498,15 @@ function renderAccBox() {
 document.addEventListener('click', e => { if (e.target.closest('[data-acc]')) { e.preventDefault(); openAcct(); } });
 $('acctBack').addEventListener('click', () => { albWanted = false; if (acctBack === 'album') renderAlbum(); setMode(acctBack === 'account' ? 'menu' : acctBack); renderAccBox(); });
 $('albCount').textContent = `${albN()}/9`;
-if (acct) accApi({ action: 'me', token: acct.token }).then(r => { if (r.progress) { setAcct(r); renderAccBox(); acctSync(); } else if (r.status === 401) dropAcct(); });
+if (acct) { const seen = mOptRev; accApi({ action: 'me', token: acct.token }).then(r => {
+  if (r.progress) {
+    const keep = acct && acct.marketingOptIn === true;
+    setAcct(r);
+    if (mOptRev !== seen && acct) { acct.marketingOptIn = keep; LS.set('sancor_acct', JSON.stringify(acct)); }
+    renderAccBox(); acctSync();
+    if (mOptRev === seen && $('card').dataset.mode === 'account' && aStep === 6) paintMOpt();
+  } else if (r.status === 401) dropAcct();
+}); }
 setTimeout(renderAccBox, 0);
 // ---------- Onboarding: 3 tarjetas con los elementos reales del juego (la primera vez, o desde "Cómo jugar") ----------
 const TUTO = [

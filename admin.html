@@ -37,6 +37,12 @@
     <div class="row"><input id="key" type="password" autocomplete="current-password" placeholder="ADMIN_KEY"><button class="gh" id="keySave" type="button">Guardar</button></div>
   </section>
   <section>
+    <b>Cuentas y novedades</b>
+    <p class="sub">Total de cuentas y cuántas aceptaron novedades de otros productos del mismo creador.</p>
+    <div class="row"><button class="gh" id="statsBtn" type="button">Contar</button><button class="gh" id="exportBtn" type="button">Bajar CSV</button></div>
+    <p class="msg" id="statsMsg" role="status"></p>
+  </section>
+  <section>
     <label for="q">Apodo o mail del jugador</label>
     <form class="row" id="findForm"><input id="q" type="search" placeholder="Ej: Nico" autocomplete="off"><button type="submit">Buscar</button></form>
     <p class="msg" id="msg" role="status"></p>
@@ -59,7 +65,7 @@
     if (!r) return { error: 'No se pudo conectar.' }; const j = await r.json().catch(() => ({})); return r.ok ? j : { error: j.error || 'Error ' + r.status };
   }
   function render(u) {
-    $('result').innerHTML = `<div class="user"><div class="who"><b>${esc(u.nick || 'sin apodo')}</b><span>${esc(u.email)}${u.google ? ' · Google' : ''} · ${u.games} partidas de Torneo</span></div>` +
+    $('result').innerHTML = `<div class="user"><div class="who"><b>${esc(u.nick || 'sin apodo')}</b><span>${esc(u.email)}${u.google ? ' · Google' : ''} · ${u.games} partidas de Torneo${u.marketingOptIn ? ' · acepta novedades' : ''}</span></div>` +
       Object.entries(SHIPS).map(([k, n]) => `<div class="ship"><span>${n}</span><button class="sw" role="switch" aria-checked="${u.ships.includes(k)}" aria-label="${n}" data-ship="${k}" data-id="${esc(u.id)}"></button></div>`).join('') + `</div>`;
   }
   $('findForm').onsubmit = async e => { e.preventDefault(); const q = $('q').value.trim(); if (!q) return; msg('Buscando…'); $('result').innerHTML = '';
@@ -67,6 +73,17 @@
   $('result').addEventListener('click', async e => { const b = e.target.closest('.sw'); if (!b) return; const on = b.getAttribute('aria-checked') !== 'true'; b.disabled = true;
     const r = await api({ action: 'set', id: b.dataset.id, ship: b.dataset.ship, on }); b.disabled = false; if (r.error) { msg(r.error, 'bad'); return; }
     render(r.user); msg(`${SHIPS[b.dataset.ship]} ${on ? 'activada' : 'desactivada'} para ${r.user.nick}. La ve la próxima vez que elija nave.`, 'ok'); });
+  const statsMsg = (t, k = '') => { $('statsMsg').textContent = t; $('statsMsg').className = 'msg ' + k; };
+  $('statsBtn').onclick = async () => { statsMsg('Contando…'); const r = await api({ action: 'stats' }); if (r.error) { statsMsg(r.error, 'bad'); return; } statsMsg(`${r.total} cuentas en total. ${r.optedIn} aceptaron novedades.`, 'ok'); };
+  $('exportBtn').onclick = async () => {
+    statsMsg('Armando el CSV…');
+    const r = await fetch('/api/admin', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': $('key').value.trim() }, body: JSON.stringify({ action: 'export' }) }).catch(() => null);
+    if (!r) { statsMsg('No se pudo conectar.', 'bad'); return; }
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.includes('csv')) { const j = await r.json().catch(() => ({})); statsMsg(j.error || 'No se pudo bajar el CSV.', 'bad'); return; }
+    const blob = await r.blob(), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'novedades-optin.csv'; a.click(); URL.revokeObjectURL(a.href);
+    statsMsg('Listo: bajó el CSV de los mails que aceptaron.', 'ok');
+  };
   $('ownersBtn').onclick = async () => { const r = await api({ action: 'owners' }); if (r.error) { $('owners').innerHTML = `<p class="msg bad">${esc(r.error)}</p>`; return; }
     $('owners').innerHTML = r.users.length ? r.users.map(u => `<div class="li"><b>${esc(u.nick)}</b><span>${u.ships.map(s => SHIPS[s]).join(' · ')}</span></div>`).join('') : '<p class="msg">Todavía nadie.</p>'; };
 </script>

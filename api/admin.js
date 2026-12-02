@@ -2,10 +2,11 @@
 // Protegido con la clave ADMIN_KEY (variable de entorno de Vercel). Sin la clave cargada, el panel no funciona.
 const crypto = require('crypto');
 const { redis, ready, cleanName, nickKey, acctKey, ipOf, bodyOf } = require('./_redis');
+const { accountCounts, exportOptInCsv, isOptedIn } = require('./_optin');
 const SHIPS = ['colectivo', 'hornero', 'fernet'];
 const keyOk = k => { const a = Buffer.from(String(k || '')), b = Buffer.from(String(process.env.ADMIN_KEY || '')); return b.length >= 16 && a.length === b.length && crypto.timingSafeEqual(a, b); };
 const view = (key, u) => ({ id: key.slice('sancor:acct:'.length), nick: u.nick || '', email: u.email, google: !!u.google, ships: SHIPS.filter(x => (u.ships || []).includes(x)),
-  created: u.created || 0, games: (u.stats && u.stats.games) || 0, best: (u.stats && u.stats.best) || 0 });
+  created: u.created || 0, games: (u.stats && u.stats.games) || 0, best: (u.stats && u.stats.best) || 0, marketingOptIn: isOptedIn(u) });
 
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -17,6 +18,13 @@ module.exports = async (req, res) => {
     if (!keyOk(req.headers['x-admin-key'])) {   // clave incorrecta: se limita por IP para que no se pueda adivinar
       const [n] = await redis([['INCR', `sancor:rl:admin:${ip}`], ['EXPIRE', `sancor:rl:admin:${ip}`, 3600]]);
       return res.status(n > 20 ? 429 : 401).json({ error: n > 20 ? 'Demasiados intentos. Probá en una hora.' : 'Clave incorrecta.' });
+    }
+    if (b.action === 'stats') return res.status(200).json(await accountCounts(redis));
+    if (b.action === 'export') {
+      const csv = await exportOptInCsv(redis);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="novedades-optin.csv"');
+      return res.status(200).end(csv);
     }
     if (b.action === 'find') { // por apodo (sin importar mayúsculas) o por mail
       const q = String(b.q || '').trim(); if (q.length < 2) return res.status(400).json({ error: 'Escribí al menos 2 letras.' });
