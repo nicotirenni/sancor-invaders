@@ -1,0 +1,10 @@
+Hola {nick},
+
+Actualizamos nuestra política de privacidad. La podés leer acá.
+https://www.dronesinvasores.com/privacidad
+
+Acepto recibir novedades de otros productos del mismo creador
+{optin_url}
+
+¡Gracias por jugar!
+Drones Invasores

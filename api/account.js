@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { redis, ready, cleanName, nickKey, acctKey, ipOf, bodyOf, userOfToken } = require('./_redis');
 const { sendMail, mailReady } = require('./_mail');
 const { codeMailHtml } = require('./_mailtpl');
+const { applyOptIn, applyOptOut } = require('./_optin');
 const YEAR = 365 * 24 * 3600, TILES = 9;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '673518924318-4ht3mfa852s6vh3q84jfukul79oae93k.apps.googleusercontent.com';
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -30,7 +31,7 @@ const cleanStats = st => { st = st && typeof st === 'object' ? st : {}; const n 
   return { games: n(st.games, 1e6), wins: n(st.wins, 1e6), best: n(st.best, 15e5), maxWave: n(st.maxWave, 20), total: n(st.total, 1e12) }; };
 const SHIPS = ['colectivo', 'hornero', 'fernet'];   // naves que se desbloquean con un cafecito (las activa el dueño desde /admin)
 const cleanShips = a => SHIPS.filter(x => Array.isArray(a) && a.includes(x));
-const out = async (key, u, extra = {}) => ({ token: await newToken(key), nick: u.nick, email: u.email, google: !!u.google, pass: !!u.hash, ships: cleanShips(u.ships), progress: cleanProgress(u.progress), ...extra });
+const out = async (key, u, extra = {}) => ({ token: await newToken(key), nick: u.nick, email: u.email, google: !!u.google, pass: !!u.hash, ships: cleanShips(u.ships), progress: cleanProgress(u.progress), marketingOptIn: u.marketingOptIn === true, ...extra });
 
 // Códigos de confirmación por mail (6 dígitos, vencen en 10 minutos, 5 intentos). Sin clave de Resend no se piden.
 const mailId = email => crypto.createHash('sha256').update(email).digest('hex').slice(0, 32);
@@ -91,7 +92,8 @@ module.exports = async (req, res) => {
       const key = acctKey(g.email); let u = await getUser(key), isNew = false;
       if (!u) {
         isNew = true;
-        u = { email: g.email, google: g.sub, nick: null, progress: cleanProgress(b.progress), created: Date.now() };
+        u = { email: g.email, google: g.sub, nick: null, progress: cleanProgress(b.progress), created: Date.now(), marketingOptIn: false };
+        if (b.marketingOptIn === true) applyOptIn(u, Date.now());
         await putUser(key, u); u.nick = await autoNick(g.name || g.email.split('@')[0], key);
       } else { u.google = g.sub; u.progress = merge(u.progress, b.progress); }
       await putUser(key, u);
@@ -138,7 +140,8 @@ module.exports = async (req, res) => {
         const [taken] = await redis([['EXISTS', nickKey(want)]]);
         if (taken) return res.status(409).json({ error: 'Ese apodo ya lo usa otra persona. Probá con otro.', nickTaken: true });
         const salt = crypto.randomBytes(16).toString('hex');
-        const u = { email, salt, hash: hash(pass, salt), nick: want, progress: cleanProgress(b.progress), created: Date.now() };
+        const u = { email, salt, hash: hash(pass, salt), nick: want, progress: cleanProgress(b.progress), created: Date.now(), marketingOptIn: false };
+        if (b.marketingOptIn === true) applyOptIn(u, Date.now());
         const [ok] = await redis([['SET', key, JSON.stringify(u), 'NX']]);
         if (!ok) return res.status(409).json({ error: 'Ese mail ya tiene cuenta: iniciá sesión con tu contraseña.' });
         if (!(await claimNick(want, key))) { await redis([['DEL', key]]); return res.status(409).json({ error: 'Ese apodo ya lo usa otra persona. Probá con otro.', nickTaken: true }); }   // lo tomó otro en el mismo instante
@@ -153,7 +156,7 @@ module.exports = async (req, res) => {
       u.progress = merge(u.progress, b.progress); await putUser(key, u);
       return res.status(200).json(await out(key, u));
     }
-    if (['sync', 'me', 'nick', 'game', 'history', 'delete'].includes(action)) {
+    if (['sync', 'me', 'nick', 'game', 'history', 'delete', 'marketing'].includes(action)) {
       const key = await userOfToken(b.token);
       if (!key) return res.status(401).json({ error: 'Sesión vencida. Volvé a iniciar sesión.' });
       const u = await getUser(key); if (!u) return res.status(401).json({ error: 'La cuenta no existe.' });
@@ -165,6 +168,12 @@ module.exports = async (req, res) => {
           if (u.nick) await redis([['DEL', nickKey(u.nick)]]);
         }
         u.nick = want; await putUser(key, u);
+      }
+      if (action === 'marketing') { // la casilla es opcional: solo true cuenta como consentimiento
+        if (b.marketingOptIn === true) applyOptIn(u, Date.now());
+        else if (u.marketingOptIn === true) applyOptOut(u, Date.now());
+        else u.marketingOptIn = false;
+        await putUser(key, u);
       }
       if (action === 'delete') { // eliminar la cuenta: mail, contraseña, apodo, álbum, historial y sus puntajes en el ranking
         if (u.hash) { const a = Buffer.from(hash(String(b.pass || ''), u.salt), 'hex'), c = Buffer.from(u.hash, 'hex');
@@ -196,7 +205,7 @@ module.exports = async (req, res) => {
         const [list] = await redis([['LRANGE', histKey(key), 0, 29]]);
         return res.status(200).json({ stats: cleanStats(u.stats), games: (list || []).map(x => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean) });
       }
-      return res.status(200).json({ nick: u.nick, email: u.email, google: !!u.google, pass: !!u.hash, ships: cleanShips(u.ships), progress: cleanProgress(u.progress) });
+      return res.status(200).json({ nick: u.nick, email: u.email, google: !!u.google, pass: !!u.hash, ships: cleanShips(u.ships), progress: cleanProgress(u.progress), marketingOptIn: u.marketingOptIn === true });
     }
     if (action === 'checkNick') { // ¿está libre este apodo? (para avisar mientras se escribe)
       const ip = ipOf(req), want = cleanName(b.nick);
