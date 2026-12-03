@@ -168,7 +168,8 @@ test('la plantilla es el texto pedido y nada más en el cuerpo', () => {
     'Actualizamos nuestra política de privacidad. La podés leer acá.',
     'https://www.dronesinvasores.com/privacidad',
     '',
-    'Acepto recibir novedades de otros productos del mismo creador',
+    'Acepto recibir novedades',
+    'de otros productos del mismo creador',
     '{optin_url}',
     '',
     '¡Gracias por jugar!',
@@ -191,7 +192,8 @@ test('la plantilla es el texto pedido y nada más en el cuerpo', () => {
   }
   assert.equal(rest.replace(/\s+/g, ''), '');
   assert.match(tpl.html, /href="https:\/\/www\.dronesinvasores\.com\/privacidad"[^>]*>acá<\/a>/);
-  assert.match(tpl.html, /href="\{optin_url\}"[^>]*>Acepto recibir novedades de otros productos del mismo creador<\/a>/);
+  assert.match(tpl.html, /href="\{optin_url\}"[^>]*>Acepto recibir novedades<\/a>/);
+  assert.match(tpl.html, /de otros productos del mismo creador/);
   const filled = fill(tpl.text, { nick: 'Nico', optin_url: 'https://www.dronesinvasores.com/api/optin?t=abc' });
   assert.match(filled, /Hola Nico,/);
   assert.equal(normEmail('  A@B.CO '), 'a@b.co');
@@ -230,7 +232,9 @@ test('con --send manda el enlace firmado, anota el envío y no lo repite', async
   assert.equal(first.sent, 1);
   assert.equal(mails.length, 1);
   assert.equal(mails[0].subject, 'Actualizamos nuestra política de privacidad');
-  assert.match(mails[0].html, /Acepto recibir novedades de otros productos del mismo creador/);
+  assert.match(mails[0].html, />Acepto recibir novedades</);
+  assert.match(mails[0].html, /de otros productos del mismo creador/);
+  assert.match(mails[0].text, /Acepto recibir novedades\nde otros productos del mismo creador/);
   assert.match(mails[0].text, /Hola (Ana|Beto),/);
   const token = decodeURIComponent(mails[0].html.match(/\/api\/optin\?t=([^"]+)/)[1]);
   const v = verifyToken(token, 'in', { secret: SECRET, now: START });
