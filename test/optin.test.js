@@ -7,7 +7,7 @@ const {
   handleConsent, accountCounts, exportOptInCsv, normEmail
 } = require('../api/_optin');
 const { acctKey } = require('../api/_redis');
-const { parseArgs, loadTemplate, fill, runInvite, TEMPLATE_DIR } = require('../scripts/invite-lib');
+const { parseArgs, loadTemplate, fill, safeError, runInvite, TEMPLATE_DIR } = require('../scripts/invite-lib');
 
 const SECRET = 'test-secret-optin-32chars-min';
 const START = 1_700_000_000_000;
@@ -279,4 +279,132 @@ test('la casilla del juego no es obligatoria y arranca destildada', () => {
   assert.match(priv, /Última actualización: 2 de diciembre de 2026/);
   assert.match(priv, /consentimiento expreso/);
   assert.match(priv, /otros productos del mismo creador/);
+});
+
+function readOnlyRedis(inner) {
+  const ops = [];
+  const redis = async cmds => {
+    for (const c of cmds) {
+      ops.push(c.slice());
+      if (c[0] !== 'GET') throw new Error('no se puede ' + c[0]);
+    }
+    return inner(cmds);
+  };
+  redis.kv = inner.kv;
+  redis.ops = ops;
+  return redis;
+}
+function snap(kv) {
+  return JSON.stringify([...kv.entries()]);
+}
+
+test('--test-to manda una sola prueba firmada y no toca cuentas', async () => {
+  const redis = readOnlyRedis(memRedis());
+  putAcct(redis.kv, 'ana@b.co', { nick: 'A&B', marketingOptIn: true, marketingOptInAt: 5, optinInviteSentAt: 9 });
+  putAcct(redis.kv, 'otra@b.co', { nick: 'Otra' });
+  const before = snap(redis.kv);
+  const mails = [];
+  const lines = [];
+  const r = await runInvite({
+    argv: ['--send', '--test-to', 'Ana@B.co', '--batch', '50'],
+    redis, secret: SECRET, now: START, log: s => lines.push(s),
+    sendMail: async mail => { mails.push(mail); return { ok: true }; }
+  });
+  assert.equal(r.test, true);
+  assert.equal(r.sent, 1);
+  assert.equal(r.failed, 0);
+  assert.equal(r.count, 0);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, 'ana@b.co');
+  assert.equal(mails[0].subject, '[Prueba] Actualizamos nuestra política de privacidad');
+  assert.match(mails[0].text, /^Hola A&B,/);
+  assert.match(mails[0].html, /Hola A&amp;B,/);
+  assert.match(mails[0].html, />Acepto recibir novedades</);
+  assert.match(mails[0].text, /https:\/\/www\.dronesinvasores\.com\/privacidad/);
+  const token = decodeURIComponent(mails[0].html.match(/\/api\/optin\?t=([^"]+)/)[1]);
+  const v = verifyToken(token, 'in', { secret: SECRET, now: START });
+  assert.equal(v.ok, true);
+  assert.equal(v.email, 'ana@b.co');
+  assert.match(mails[0].text, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.doesNotMatch(mails[0].subject, /optin|eyJ|token/i);
+  assert.deepEqual(redis.ops, [['GET', acctKey('ana@b.co')]]);
+  assert.equal(snap(redis.kv), before);
+  assert.equal(JSON.parse(redis.kv.get(acctKey('ana@b.co'))).optinInviteSentAt, 9);
+  assert.match(lines[0], /Prueba enviada a ana@b.co/);
+  assert.equal(parseArgs(['--send']).testTo, null);
+  assert.equal(parseArgs(['--test-to', 'A@B.co', '--send']).testTo, 'A@B.co');
+  assert.equal(parseArgs(['--test-to']).testTo, '');
+});
+
+test('--test-to sin cuenta usa el nick Prueba y tampoco recorre', async () => {
+  const redis = readOnlyRedis(memRedis());
+  putAcct(redis.kv, 'otra@b.co', { nick: 'Otra', optinInviteSentAt: 1 });
+  const before = snap(redis.kv);
+  const mails = [];
+  const r = await runInvite({
+    argv: ['--dry-run', '--test-to', 'nuevo@b.co'],
+    redis, secret: SECRET, now: START, log() {},
+    sendMail: async mail => { mails.push(mail); return { ok: true }; }
+  });
+  assert.equal(r.sent, 1);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, 'nuevo@b.co');
+  assert.match(mails[0].text, /^Hola Prueba,/);
+  assert.match(mails[0].html, /Hola Prueba,/);
+  assert.equal(verifyToken(decodeURIComponent(mails[0].html.match(/\/api\/optin\?t=([^"]+)/)[1]), 'in', { secret: SECRET, now: START }).email, 'nuevo@b.co');
+  assert.deepEqual(redis.ops, [['GET', acctKey('nuevo@b.co')]]);
+  assert.equal(snap(redis.kv), before);
+});
+
+test('--test-to inválido, sin secreto o con Resend caído no escribe ni recorre', async () => {
+  const boom = async () => { throw new Error('redis no'); };
+  let sent = 0;
+  const sendMail = async () => { sent++; return { ok: true }; };
+  await assert.rejects(
+    () => runInvite({ argv: ['--test-to', 'no-es-mail', '--send'], redis: boom, secret: SECRET, sendMail }),
+    /no es válido/
+  );
+  await assert.rejects(
+    () => runInvite({ argv: ['--send', '--test-to'], redis: boom, secret: SECRET, sendMail }),
+    /Falta el mail de prueba/
+  );
+  await assert.rejects(
+    () => runInvite({ argv: ['--test-to', 'a@b.co'], redis: boom, secret: 'corto', sendMail }),
+    /OPTIN_SECRET/
+  );
+  assert.equal(sent, 0);
+
+  const redis = readOnlyRedis(memRedis());
+  putAcct(redis.kv, 'ana@b.co', { nick: 'Ana' });
+  const before = snap(redis.kv);
+  const lines = [];
+  const failed = await runInvite({
+    argv: ['--test-to', 'ana@b.co', '--send'], redis, secret: SECRET, now: START, log: s => lines.push(s),
+    sendMail: async () => { throw new Error('resend https://api.resend.com token'); }
+  });
+  assert.equal(failed.sent, 0);
+  assert.equal(failed.failed, 1);
+  assert.match(lines[0], /No se pudo enviar la prueba/);
+  assert.doesNotMatch(lines[0], /https|token|resend/i);
+  assert.equal(snap(redis.kv), before);
+  assert.deepEqual(redis.ops.map(c => c[0]), ['GET']);
+});
+
+test('safeError sigue tapando secretos y urls', () => {
+  assert.equal(safeError(new Error('falló https://api.resend.com con bearer abc')), 'No se pudo completar.');
+  assert.equal(safeError(new Error('OPTIN_SECRET=abc y RESEND_API_KEY')), 'No se pudo completar.');
+  assert.equal(safeError(new Error('El mail de prueba no es válido.')), 'El mail de prueba no es válido.');
+  assert.equal(safeError(new Error('')), 'No se pudo completar.');
+});
+
+test('el workflow usa test_to para una sola prueba y si no, sigue en seco', () => {
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/optin-invite.yml'), 'utf8');
+  assert.match(yml, /dry_run:[\s\S]*?type:\s*boolean[\s\S]*?default:\s*true/);
+  assert.match(yml, /test_to:[\s\S]*?type:\s*string[\s\S]*?default:\s*""/);
+  const run = yml.slice(yml.indexOf('run:'));
+  const iTest = run.indexOf('--test-to');
+  const iDry = run.indexOf('inputs.dry_run');
+  const iSend = run.indexOf('--send');
+  assert.ok(iTest > 0 && iTest < iDry && iDry < iSend);
+  assert.match(run, /\[ -n "\$TEST_TO" \]/);
 });

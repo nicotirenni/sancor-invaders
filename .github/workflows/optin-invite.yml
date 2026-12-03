@@ -7,6 +7,10 @@ on:
         description: Simular sin enviar mails
         type: boolean
         default: true
+      test_to:
+        description: Mandar una sola prueba a este mail (ignora la simulación)
+        type: string
+        default: ""
 
 jobs:
   invite:
@@ -24,9 +28,12 @@ jobs:
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
           KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+          TEST_TO: ${{ inputs.test_to }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ -n "$TEST_TO" ]; then
+            node scripts/send-optin-invite.mjs --test-to "$TEST_TO"
+          elif [ "${{ inputs.dry_run }}" = "true" ]; then
             node scripts/send-optin-invite.mjs
           else
             node scripts/send-optin-invite.mjs --send

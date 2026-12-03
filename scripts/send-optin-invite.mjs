@@ -1,4 +1,5 @@
 // Pedido de opt-in. Sin --send solo cuenta cuentas y no manda mails.
+// --test-to <email> manda una sola prueba a esa dirección (tiene prioridad sobre --send).
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
